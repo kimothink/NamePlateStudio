@@ -315,7 +315,8 @@ public sealed class PrintService
             };
             if (design.IsDoubleSided && index % 2 == 1 && double.IsFinite(design.BackPrintOffsetXMm))
             {
-                FixedPage.SetLeft(page, UnitConverter.MillimetersToPixels(design.BackPrintOffsetXMm - 1.0));
+                FixedPage.SetLeft(page, UnitConverter.MillimetersToPixels(design.BackPrintOffsetXMm - 1.2));
+                FixedPage.SetTop(page, UnitConverter.MillimetersToPixels(0.2));
             }
             fixedPage.Children.Add(page);
             PreparePage(fixedPage, layout);
@@ -597,7 +598,9 @@ public sealed class PrintService
 
         AddOverlayImage(canvas, entry, design);
         AddAnchoredText(canvas, entry.CompanyText, design, Math.Max(10, design.FontSize * 0.36), -design.FontSize * 1.15, fontBrush, FontWeights.Normal);
-        AddAnchoredText(canvas, entry.NameText, design, design.FontSize, 0, fontBrush, design.IsBold ? FontWeights.Bold : FontWeights.Normal);
+        var nameFontSize = EnglishNameFontSizeConverter.GetFontSize(entry.NameText, design.FontSize,
+            design.FontFamily, design.IsBold, design.IsItalic, design.WidthMm, design.PositionX, design.HorizontalTextAlignment);
+        AddAnchoredText(canvas, entry.NameText, design, nameFontSize, 0, fontBrush, design.IsBold ? FontWeights.Bold : FontWeights.Normal);
         AddAnchoredText(canvas, entry.TitleText, design, Math.Max(10, design.FontSize * 0.42), design.FontSize * 1.02, fontBrush, FontWeights.Normal);
 
         if (showOutputGuide)
@@ -755,7 +758,7 @@ public sealed class PrintService
             Foreground = foreground,
             FontWeight = weight,
             FontStyle = design.IsItalic ? FontStyles.Italic : FontStyles.Normal,
-            TextAlignment = ToTextAlignment(design.HorizontalTextAlignment)
+            TextAlignment = offsetY == 0 ? TextAlignment.Center : ToTextAlignment(design.HorizontalTextAlignment)
         };
 
         textBlock.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

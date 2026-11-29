@@ -54,6 +54,7 @@ public partial class MainViewModel : ObservableObject
         Groups.Add(new NamePlateGroup("발표자"));
         Groups.Add(new NamePlateGroup("스탭"));
         Groups.Add(new NamePlateGroup("운영진"));
+        Groups.Add(new NamePlateGroup("참가자"));
         SelectedGroup = Groups[0];
         ApplyEntries(new NamePlateDesign().Entries);
         RefreshPreviewProperties();
@@ -623,21 +624,28 @@ public partial class MainViewModel : ObservableObject
     {
         try
         {
-            var design = CreateDesignSnapshot();
-            design.GroupNames = Groups.Select(group => group.Name).ToList();
-            design.SelectedGroupIndex = SelectedGroup is null ? 0 : Groups.IndexOf(SelectedGroup);
-            design.Entries = Groups.SelectMany((group, index) =>
-            {
-                foreach (var entry in group.Entries) entry.GroupIndex = index;
-                return group.Entries;
-            }).ToList();
+            var design = CreateSaveSnapshot();
             var path = fileService.Save(design);
-            StatusMessage = path is null ? "양식 저장이 취소되었습니다." : $"양식 저장 완료: {path}";
+            StatusMessage = path is null ? "양식 저장이 취소되었습니다."
+                : $"그룹 {design.GroupNames.Count}개, 명패 {design.Entries.Count}개를 모두 저장했습니다: {path}";
         }
         catch (Exception ex)
         {
             ShowError($"양식 저장에 실패했습니다.\n{ex.Message}");
         }
+    }
+
+    private NamePlateDesign CreateSaveSnapshot()
+    {
+        var design = CreateDesignSnapshot();
+        design.GroupNames = Groups.Select(group => group.Name).ToList();
+        design.SelectedGroupIndex = SelectedGroup is null ? 0 : Groups.IndexOf(SelectedGroup);
+        design.Entries = Groups.SelectMany((group, index) =>
+        {
+            foreach (var entry in group.Entries) entry.GroupIndex = index;
+            return group.Entries;
+        }).ToList();
+        return design;
     }
 
     [RelayCommand]
@@ -1178,10 +1186,14 @@ public partial class MainViewModel : ObservableObject
             Groups.Clear();
             var groupNames = design.GroupNames is { Count: > 0 }
                 ? design.GroupNames
-                : new List<string> { "발표자", "스탭", "운영진" };
+                : new List<string> { "발표자", "스탭", "운영진", "참가자" };
             foreach (var name in groupNames)
             {
                 Groups.Add(new NamePlateGroup(name));
+            }
+            if (!Groups.Any(group => group.Name == "참가자"))
+            {
+                Groups.Add(new NamePlateGroup("참가자"));
             }
             foreach (var entry in entries)
             {

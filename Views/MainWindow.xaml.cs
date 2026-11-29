@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using NamePlateStudio.Helpers;
 using NamePlateStudio.Models;
+using NamePlateStudio.Services;
 using NamePlateStudio.ViewModels;
 using MessageBox = System.Windows.MessageBox;
 using WpfCursors = System.Windows.Input.Cursors;
@@ -19,6 +20,109 @@ public partial class MainWindow : Window
     private PreviewImageResizeState? previewImageResizeState;
     private PreviewImageRotationState? previewImageRotationState;
     private SelectedPreviewImage? selectedPreviewImage;
+    private NamePlateEntry? textApplicationSource;
+
+    private void EntriesGrid_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var row = e.OriginalSource is DependencyObject element
+            ? FindVisualParent<DataGridRow>(element)
+            : null;
+        textApplicationSource = row?.Item as NamePlateEntry;
+        if (row is not null && !row.IsSelected)
+        {
+            EntriesGrid.SelectedItem = row.Item;
+        }
+    }
+
+    private void RenameGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem menu ||
+            ItemsControl.ItemsControlFromItemContainer(menu) is not ContextMenu context ||
+            context.PlacementTarget is not FrameworkElement { DataContext: NamePlateGroup group })
+        {
+            return;
+        }
+        var input = new System.Windows.Controls.TextBox { Text = group.Name, Margin = new Thickness(0, 0, 0, 12) };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        var dialog = new Window
+        {
+            Owner = this, Title = "그룹 이름 변경", Width = 320, SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.NoResize,
+            Content = panel
+        };
+        var buttons = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var save = new System.Windows.Controls.Button { Content = "변경", IsDefault = true, MinWidth = 72 };
+        var cancel = new System.Windows.Controls.Button { Content = "취소", IsCancel = true, MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
+        save.Click += (_, _) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.Text))
+            {
+                input.Focus();
+                return;
+            }
+            group.Name = input.Text.Trim();
+            dialog.DialogResult = true;
+        };
+        panel.Children.Add(input);
+        buttons.Children.Add(save);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
+        dialog.ShowDialog();
+    }
+
+    private void ExcelFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: string action } ||
+            DataContext is not MainViewModel viewModel ||
+            !EntriesGrid.CommitEdit(DataGridEditingUnit.Cell, true) ||
+            !EntriesGrid.CommitEdit(DataGridEditingUnit.Row, true))
+        {
+            return;
+        }
+        try
+        {
+            var service = new ExcelFileService();
+            if (action == "Import")
+            {
+                var open = new Microsoft.Win32.OpenFileDialog { Filter = "Excel 파일 (*.xlsx)|*.xlsx" };
+                if (open.ShowDialog(this) != true) return;
+                var groups = service.ImportGroups(open.FileName);
+                foreach (var imported in groups)
+                {
+                    var target = viewModel.Groups.FirstOrDefault(group =>
+                        string.Equals(group.Name, imported.Name, StringComparison.OrdinalIgnoreCase));
+                    if (target is null)
+                    {
+                        target = new NamePlateGroup(imported.Name);
+                        viewModel.Groups.Add(target);
+                    }
+                    foreach (var entry in imported.Entries) target.Entries.Add(entry);
+                }
+                viewModel.StatusMessage = $"엑셀 시트 {groups.Count}개에서 명패 {groups.Sum(group => group.Entries.Count)}개를 그룹별로 추가했습니다.";
+                MessageBox.Show(this, viewModel.StatusMessage, "엑셀 불러오기 완료", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            var save = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Excel 파일 (*.xlsx)|*.xlsx", DefaultExt = ".xlsx", AddExtension = true,
+                FileName = action == "Template" ? "명패_입력양식.xlsx" : "명패_목록.xlsx"
+            };
+            if (save.ShowDialog(this) != true) return;
+            var exportGroups = action == "Template"
+                ? viewModel.Groups.Select(group => new NamePlateGroup(group.Name))
+                : viewModel.Groups;
+            service.ExportGroups(save.FileName, exportGroups);
+            viewModel.StatusMessage = action == "Template" ? "그룹별 시트가 포함된 엑셀 양식을 저장했습니다." : "모든 그룹을 엑셀 시트별로 저장했습니다.";
+            MessageBox.Show(this, $"{viewModel.StatusMessage}\n{save.FileName}",
+                action == "Template" ? "엑셀 양식 저장 완료" : "엑셀 내보내기 완료",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"엑셀 파일 처리에 실패했습니다.\n{ex.Message}", "NamePlateStudio", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
 
     public MainWindow()
     {
@@ -28,9 +132,9 @@ public partial class MainWindow : Window
 
     private void ApplyTextToSelectedEntries_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not System.Windows.Controls.Button { Tag: string field } ||
+        if (sender is not MenuItem { Tag: string field } ||
             DataContext is not MainViewModel viewModel ||
-            EntriesGrid.CurrentItem is not NamePlateEntry source)
+            (textApplicationSource ?? EntriesGrid.CurrentItem) is not NamePlateEntry source)
         {
             return;
         }

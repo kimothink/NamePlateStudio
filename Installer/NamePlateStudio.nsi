@@ -3,7 +3,7 @@
 !endif
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.1.8"
+  !define APP_VERSION "1.1.9"
 !endif
 
 !ifndef PUBLISH_DIR
